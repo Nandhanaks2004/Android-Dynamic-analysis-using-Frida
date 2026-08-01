@@ -1,0 +1,1467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dynamic Analysis · Root Detection — Android Pentesting</title>
+<meta name="description" content="Interactive classroom module (Phases 1–6): the dynamic analysis attack surface, why apps detect root, how root detection works internally, and runtime root-detection bypass with Frida + AndroGoat and Root Checker Pro.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2334D399'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='15' font-weight='bold' text-anchor='middle' fill='%230B0E14'%3ERD%3C/text%3E%3C/svg%3E">
+<style>
+
+:root{
+  --bg:#07090D;--bg2:#0A0D14;--bg3:#0D1117;
+  --text:#E8ECF4;--muted:#9AA3B5;--faint:#6B7280;
+  --surface:rgba(255,255,255,.04);--surface-2:rgba(255,255,255,.06);--surface-3:rgba(255,255,255,.09);
+  --border:rgba(255,255,255,.09);--border-2:rgba(255,255,255,.14);
+  --purple:#A78BFA;--indigo:#818CF8;--cyan:#22D3EE;--blue:#38BDF8;
+  --red:#FB7185;--orange:#FB923C;--green:#34D399;--amber:#FBBF24;
+  --grad:linear-gradient(120deg,#A78BFA,#818CF8 45%,#22D3EE);
+  --mono:'Cascadia Code','JetBrains Mono','Fira Code',Consolas,'Courier New',monospace;
+  --ui:'Segoe UI',system-ui,-apple-system,Roboto,'Helvetica Neue',Arial,sans-serif;
+  --shadow:0 24px 60px -30px rgba(0,0,0,.7);
+  --side-w:288px;
+  --content-max:1120px;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px;border-radius:4px;}
+html{scroll-behavior:smooth;scroll-padding-top:86px;}
+body{background:var(--bg);color:var(--text);font-family:var(--ui);font-size:15.5px;line-height:1.65;
+  -webkit-font-smoothing:antialiased;overflow-x:hidden;min-height:100vh;}
+::selection{background:rgba(129,140,248,.35);}
+::-webkit-scrollbar{width:10px;height:10px;}
+::-webkit-scrollbar-track{background:var(--bg);}
+::-webkit-scrollbar-thumb{background:#232936;border-radius:8px;border:2px solid var(--bg);}
+::-webkit-scrollbar-thumb:hover{background:#303849;}
+
+.bg{position:fixed;inset:0;z-index:-3;pointer-events:none;}
+.bg-grid{position:fixed;inset:0;z-index:-2;pointer-events:none;
+  background-image:linear-gradient(rgba(255,255,255,.032) 1px,transparent 1px),
+                   linear-gradient(90deg,rgba(255,255,255,.032) 1px,transparent 1px);
+  background-size:46px 46px;
+  mask-image:radial-gradient(ellipse 90% 80% at 50% 0%,#000 20%,transparent 78%);
+  -webkit-mask-image:radial-gradient(ellipse 90% 80% at 50% 0%,#000 20%,transparent 78%);}
+.bg-glow{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;}
+.bg-glow::before,.bg-glow::after,.bg-glow i{content:"";position:absolute;border-radius:50%;filter:blur(110px);opacity:.5;}
+.bg-glow::before{width:560px;height:560px;top:-160px;left:-120px;background:radial-gradient(circle,rgba(34,211,238,.16),transparent 65%);}
+.bg-glow::after{width:520px;height:520px;top:12%;right:-180px;background:radial-gradient(circle,rgba(139,92,246,.16),transparent 65%);}
+.bg-glow i:nth-child(1){width:480px;height:480px;bottom:-180px;left:28%;background:radial-gradient(circle,rgba(56,189,248,.12),transparent 65%);}
+.bg-glow i:nth-child(2){width:420px;height:420px;top:46%;left:-160px;background:radial-gradient(circle,rgba(129,140,248,.12),transparent 65%);}
+#particles{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.7;}
+.spotlight{position:fixed;top:0;left:0;width:420px;height:420px;border-radius:50%;z-index:1;pointer-events:none;
+  background:radial-gradient(circle,rgba(34,211,238,.10),transparent 60%);mix-blend-mode:screen;}
+
+.topbar{position:fixed;top:0;left:0;right:0;z-index:60;height:58px;display:none;align-items:center;gap:12px;
+  padding:0 18px;background:rgba(7,9,13,.72);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  border-bottom:1px solid var(--border);}
+.tb-brand{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:13px;font-weight:700;white-space:nowrap;}
+.tb-brand .dot{width:10px;height:10px;border-radius:3px;background:var(--grad);box-shadow:0 0 12px rgba(34,211,238,.8);}
+.tb-progress{margin-left:auto;display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap;}
+.tb-bar{width:110px;height:6px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden;}
+.tb-bar i{display:block;height:100%;width:0%;background:var(--grad);border-radius:6px;transition:width .5s ease;}
+#drawerBtn{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;
+  border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font-size:16px;}
+
+.sidebar{position:fixed;top:0;left:0;bottom:0;width:var(--side-w);z-index:70;overflow-y:auto;overflow-x:hidden;
+  background:linear-gradient(180deg,rgba(10,13,20,.92),rgba(7,9,13,.92));
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  border-right:1px solid var(--border);padding:26px 16px 40px;}
+.sidebar::-webkit-scrollbar{width:8px;}
+.s-brand{display:flex;align-items:center;gap:12px;padding:0 8px 22px;}
+.s-brand .mark{width:38px;height:38px;border-radius:11px;background:var(--grad);display:grid;place-items:center;
+  font-family:var(--mono);font-weight:800;font-size:15px;color:#0B0E14;box-shadow:0 8px 26px -8px rgba(34,211,238,.9);}
+.s-brand .txt b{display:block;font-size:14px;font-weight:800;line-height:1.15;letter-spacing:.02em;}
+.s-brand .txt span{font-size:10.5px;color:var(--faint);font-family:var(--mono);}
+.s-progress{margin:0 8px 20px;padding:14px;border-radius:14px;background:var(--surface);border:1px solid var(--border);}
+.s-progress .lbl{display:flex;justify-content:space-between;font-size:11px;font-family:var(--mono);color:var(--muted);margin-bottom:8px;}
+.s-progress .lbl b{color:var(--cyan);}
+.s-progress .bar{height:7px;border-radius:7px;background:rgba(255,255,255,.08);overflow:hidden;}
+.s-progress .bar i{display:block;height:100%;width:0%;background:var(--grad);border-radius:7px;transition:width .5s ease;}
+.s-progress .steps{margin-top:10px;font-size:10.5px;color:var(--faint);font-family:var(--mono);}
+.sgroup{margin-top:18px;padding:0 8px;}
+.sgl{font-size:10px;font-family:var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--faint);margin-bottom:6px;padding-left:10px;}
+.sglinks{display:flex;flex-direction:column;}
+.slink{display:flex;align-items:center;gap:10px;padding:9px 12px;margin:2px 0;border:1px solid transparent;border-radius:10px;color:var(--muted);text-decoration:none;font-size:13.5px;transition:all .22s;}
+.slink:hover{background:var(--surface);color:var(--text);border-color:var(--border);}
+.slink.on{background:linear-gradient(120deg,rgba(34,211,238,.14),rgba(139,92,246,.06));border-color:rgba(34,211,238,.4);color:#fff;}
+.drawer-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);
+  z-index:64;display:none;}
+
+.content{margin-left:var(--side-w);position:relative;z-index:2;}
+.section{max-width:var(--content-max);margin:0 auto;padding:56px 44px 40px;}
+.sec-label{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--cyan);margin-bottom:14px;}
+.sec-label::before{content:"";width:22px;height:1px;background:var(--cyan);}
+.sec-title{font-size:clamp(26px,3.4vw,40px);font-weight:900;letter-spacing:-.02em;line-height:1.1;margin-bottom:12px;}
+.sec-title .g{background:var(--grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;}
+.sec-sub{color:var(--muted);max-width:66ch;font-size:15.5px;}
+.sec-sub b{color:var(--text);}
+.glass{background:var(--surface);border:1px solid var(--border);border-radius:18px;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);}
+.mono{font-family:var(--mono);}
+.reveal{opacity:0;transform:translateY(26px);transition:opacity .6s ease,transform .6s ease;}
+.reveal.in{opacity:1;transform:none;}
+@keyframes fadeUp{from{opacity:0;transform:translateY(16px);}to{opacity:1;transform:none;}}
+@keyframes blink{50%{opacity:0;}}
+@keyframes pulseDot{0%,100%{opacity:1;}50%{opacity:.35;}}
+
+.btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:10px;
+  padding:13px 24px;border-radius:12px;border:1px solid var(--border-2);cursor:pointer;
+  font-family:var(--ui);font-weight:700;font-size:14px;color:var(--text);
+  background:var(--surface-2);transition:all .22s;overflow:hidden;}
+.btn:hover{transform:translateY(-2px);border-color:rgba(34,211,238,.5);box-shadow:0 12px 30px -12px rgba(34,211,238,.5);}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none;box-shadow:none;}
+.btn.primary{background:var(--grad);color:#0B0E14;border:none;font-weight:800;}
+.btn.primary:hover{box-shadow:0 14px 36px -12px rgba(139,92,246,.9);}
+.btn.ghost{background:transparent;}
+.btn.sm{padding:9px 16px;font-size:13px;border-radius:10px;}
+.btn.ok{background:linear-gradient(120deg,rgba(52,211,153,.16),transparent);border-color:rgba(52,211,153,.5);color:#B7F5D9;}
+.ripple{position:absolute;border-radius:50%;background:rgba(255,255,255,.35);transform:scale(0);
+  animation:rip .6s ease-out forwards;pointer-events:none;}
+@keyframes rip{to{transform:scale(3);opacity:0;}}
+
+.callout{padding:16px 18px;border-radius:14px;border:1px solid var(--border);border-left:3px solid var(--indigo);
+  background:linear-gradient(120deg,rgba(99,102,241,.10),transparent);margin-top:20px;}
+.callout .ct{font-weight:800;color:#fff;font-size:14px;display:block;margin-bottom:6px;}
+.callout.c-red{border-left-color:var(--red);background:linear-gradient(120deg,rgba(251,113,133,.10),transparent);}
+.callout.c-green{border-left-color:var(--green);background:linear-gradient(120deg,rgba(52,211,153,.10),transparent);}
+.callout.c-cyan{border-left-color:var(--cyan);background:linear-gradient(120deg,rgba(34,211,238,.10),transparent);}
+.callout.c-amber{border-left-color:var(--amber);background:linear-gradient(120deg,rgba(251,191,36,.10),transparent);}
+.callout p{color:var(--muted);font-size:14px;}
+.callout .mono{color:var(--cyan);}
+.big-statement{text-align:center;padding:26px 22px;border-radius:18px;border:1px solid rgba(139,92,246,.5);
+  background:linear-gradient(160deg,rgba(139,92,246,.14),rgba(34,211,238,.04));margin-top:26px;}
+.big-statement .bs{font-size:clamp(18px,2.6vw,26px);font-weight:900;line-height:1.25;}
+.big-statement .bs .g{background:var(--grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;}
+.big-statement p{margin:10px auto 0;max-width:62ch;color:var(--muted);font-size:14.5px;}
+
+.hero{min-height:96vh;display:flex;align-items:center;padding:70px 44px 46px;}
+.hero-grid{max-width:var(--content-max);margin:0 auto;width:100%;}
+.hero-badges{display:flex;flex-wrap:wrap;gap:9px;margin-bottom:24px;}
+.badge{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;color:var(--muted);
+  background:var(--surface);border:1px solid var(--border);padding:6px 12px;border-radius:999px;backdrop-filter:blur(8px);}
+.badge .ic{color:var(--cyan);}
+.badge.accent{color:#fff;border-color:rgba(34,211,238,.45);background:linear-gradient(120deg,rgba(34,211,238,.2),rgba(139,92,246,.08));}
+.hero-title{font-size:clamp(38px,5.6vw,64px);font-weight:900;line-height:.98;letter-spacing:-.025em;margin-bottom:14px;}
+.hero-title .g{background:var(--grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;}
+.hero-sub{font-size:clamp(16px,2vw,20px);color:var(--muted);font-weight:500;max-width:42ch;line-height:1.45;}
+.hero-sub b{color:var(--text);}
+.hero-layout{display:grid;grid-template-columns:1.08fr .92fr;gap:44px;align-items:start;margin-top:26px;}
+.hero-ask{margin-top:26px;padding:18px 20px;border-left:3px solid var(--amber);border-radius:0 14px 14px 0;
+  background:linear-gradient(120deg,rgba(251,191,36,.10),transparent);color:var(--muted);max-width:60ch;font-size:15px;}
+.hero-ask b{color:#fff;}
+.hero-cta{display:flex;flex-wrap:wrap;gap:14px;margin-top:28px;}
+.hero-right{display:flex;flex-direction:column;gap:18px;}
+.frida-badge{position:relative;border-radius:20px;padding:26px;border:1px solid rgba(34,211,238,.5);
+  background:linear-gradient(160deg,rgba(34,211,238,.14),rgba(139,92,246,.05));overflow:hidden;}
+.frida-badge::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 70% 20%,rgba(34,211,238,.2),transparent 55%);}
+.frida-badge .mt{position:relative;font-family:var(--mono);font-weight:900;font-size:26px;letter-spacing:.02em;}
+.frida-badge .ms{position:relative;font-size:13px;color:var(--muted);margin-top:6px;max-width:34ch;}
+.frida-badge .pill{position:relative;display:inline-flex;margin-top:16px;gap:8px;align-items:center;padding:8px 14px;border-radius:999px;
+  background:rgba(139,92,246,.1);border:1px solid rgba(139,92,246,.4);color:var(--cyan);font-family:var(--mono);font-size:11px;}
+.auto-reveal{display:none;padding:18px 20px;border-radius:16px;border:1px solid rgba(52,211,153,.45);
+  background:linear-gradient(120deg,rgba(52,211,153,.10),transparent);margin-top:26px;}
+.auto-reveal.show{display:block;animation:fadeUp .5s ease;}
+.auto-reveal .big{font-size:clamp(18px,2.4vw,24px);font-weight:800;color:#fff;}
+.auto-reveal .big .g{background:var(--grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;}
+.auto-reveal p{margin-top:8px;color:var(--muted);font-size:14px;}
+
+/* code blocks */
+.code{border-radius:14px;overflow:hidden;border:1px solid var(--border);background:#0A0E16;font-family:var(--mono);}
+.code-head{display:flex;align-items:center;gap:7px;padding:9px 13px;background:rgba(255,255,255,.03);border-bottom:1px solid var(--border);}
+.code-head .dot{width:10px;height:10px;border-radius:50%;}
+.code-head .dot.r{background:#FF5F57;}.code-head .dot.y{background:#FEBC2E;}.code-head .dot.g{background:#28C840;}
+.code-head .code-t{margin-left:8px;font-size:11px;color:var(--faint);}
+.code-body{padding:16px 18px;line-height:1.7;color:var(--muted);white-space:pre;overflow-x:auto;font-size:13px;}
+.code-body .kw{color:#C792EA;}.code-body .st{color:#89DDFF;}.code-body .fn{color:#82AAFF;}.code-body .hl{color:var(--amber);}.code-body .cm{color:var(--faint);}
+
+/* apk -> process flow (hero) */
+.dec-flow{margin-top:22px;padding:18px;border-radius:16px;background:var(--surface);border:1px solid var(--border);}
+.df-node{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:12.5px;color:var(--muted);}
+.df-node b{color:var(--text);}
+.df-node .ic{flex:none;}
+.df-node span{font-size:10.5px;color:var(--faint);}
+.df-node.proc{border:1px solid rgba(34,211,238,.4);background:linear-gradient(120deg,rgba(34,211,238,.08),transparent);padding:10px 14px;border-radius:11px;margin-top:6px;}
+.df-arrow{font-family:var(--mono);font-size:11px;color:var(--faint);margin:8px 0 8px 18px;}
+.df-meth{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px;}
+.df-meth .m{padding:6px 11px;border-radius:9px;background:rgba(255,255,255,.04);border:1px solid var(--border);
+  font-family:var(--mono);font-size:11px;color:var(--cyan);}
+
+/* two-col + answer */
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:26px;align-items:start;margin-top:26px;}
+.answer{display:none;padding:20px 22px;border-radius:16px;border:1px solid rgba(52,211,153,.45);
+  background:linear-gradient(160deg,rgba(52,211,153,.10),rgba(255,255,255,.02));}
+.answer.show{display:block;animation:fadeUp .5s ease;}
+.answer .a-t{font-family:var(--mono);font-weight:800;font-size:15px;color:#fff;margin-bottom:10px;display:flex;gap:8px;align-items:center;}
+.answer .a-t .ic{color:var(--green);}
+.answer p{color:var(--muted);font-size:14px;margin-top:8px;line-height:1.65;}
+.answer p b{color:#fff;}
+
+/* versus + crow (JADX vs FRIDA) */
+.versus{display:grid;grid-template-columns:1fr 120px 1fr;gap:10px;align-items:center;text-align:center;margin:22px 0 6px;}
+.versus .vt{font-family:var(--mono);font-weight:800;font-size:15px;}
+.versus .vt.man{color:var(--orange);}.versus .vt.aut{color:var(--cyan);}
+.versus .vs{font-family:var(--mono);font-weight:900;font-size:22px;color:var(--faint);}
+.crow{display:grid;grid-template-columns:1fr 120px 1fr;gap:10px;align-items:center;padding:13px 16px;border-radius:14px;
+  background:var(--surface);border:1px solid var(--border);margin:9px 0;cursor:pointer;transition:all .3s;}
+.crow:hover{border-color:var(--border-2);transform:translateX(2px);}
+.crow .cside{font-family:var(--mono);font-size:12.5px;color:var(--muted);padding:8px 12px;border-radius:10px;
+  background:rgba(255,255,255,.03);border:1px dashed var(--border);transition:all .3s;}
+.crow .cside .lab{display:block;font-size:9px;letter-spacing:.12em;color:var(--faint);text-transform:uppercase;margin-bottom:4px;}
+.crow .cmid{display:flex;flex-direction:column;align-items:center;gap:3px;font-family:var(--mono);font-size:9.5px;color:var(--faint);}
+.crow .cmid .ar{color:var(--cyan);font-size:15px;transition:transform .35s;}
+.crow .cmid .ok{opacity:0;transition:opacity .3s;color:var(--green);}
+.crow.done .cmid .ok{opacity:1;}
+.crow.done .cmid .ar{transform:translateX(6px);}
+.crow.done{border-color:rgba(52,211,153,.45);}
+.crow.done .cside{border-style:solid;border-color:rgba(34,211,238,.5);color:#fff;}
+.crow.done .cside:first-child{border-color:rgba(251,146,60,.5);color:#FFD9A8;}
+
+/* flow steps */
+.flow-t{font-family:var(--mono);font-weight:800;font-size:12px;letter-spacing:.14em;color:var(--faint);margin-bottom:14px;}
+.flow-col{display:flex;flex-direction:column;gap:4px;align-items:stretch;}
+.fstep{display:flex;align-items:center;justify-content:center;gap:8px;text-align:center;padding:11px 12px;border-radius:11px;
+  background:rgba(255,255,255,.04);border:1px solid var(--border);font-family:var(--mono);font-size:12.5px;color:var(--muted);}
+.fstep.hook{border-color:rgba(139,92,246,.6);color:#D7C8FF;background:linear-gradient(120deg,rgba(139,92,246,.18),rgba(34,211,238,.05));}
+.fstep.val-bad{color:#FFC1C9;border-color:rgba(251,113,133,.4);background:linear-gradient(120deg,rgba(251,113,133,.08),transparent);}
+.fstep.val-good{color:#B7F5D9;border-color:rgba(52,211,153,.4);background:linear-gradient(120deg,rgba(52,211,153,.08),transparent);}
+.fstep .u-note{font-size:9.5px;color:var(--faint);font-weight:400;}
+.farrow{text-align:center;color:var(--faint);font-size:11px;font-family:var(--mono);padding:1px 0;}
+
+/* hook can-do list */
+.hook-list{list-style:none;margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.hook-list li{padding:11px 14px;border-radius:11px;background:var(--surface);border:1px solid var(--border);
+  font-family:var(--mono);font-size:12.5px;color:var(--muted);}
+.hook-list li .hl{color:var(--cyan);font-weight:800;}
+
+/* process demo */
+.proc-demo{margin-top:24px;border-radius:16px;overflow:hidden;border:1px solid var(--border-2);background:#0A0E16;}
+.pd-head{display:flex;align-items:center;gap:9px;padding:11px 15px;background:rgba(255,255,255,.03);
+  border-bottom:1px solid var(--border);font-family:var(--mono);font-size:12px;color:var(--muted);}
+.pd-head .dot{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);animation:pulseDot 1.6s ease-in-out infinite;}
+.pd-body{padding:16px;}
+.pd-meth{display:flex;flex-direction:column;gap:8px;}
+.meth-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-radius:11px;
+  background:rgba(255,255,255,.04);border:1px solid var(--border);}
+.meth-row .m{font-family:var(--mono);font-size:12.5px;color:var(--cyan);}
+.meth-row .r{font-family:var(--mono);font-weight:800;font-size:13px;color:var(--faint);min-width:56px;text-align:right;}
+.meth-row .r.bad{color:#FFC1C9;}.meth-row .r.good{color:#B7F5D9;}
+.pd-ctls{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;}
+.pd-status{margin-top:12px;font-family:var(--mono);font-size:12px;color:var(--muted);min-height:18px;}
+
+/* observe vs manipulate */
+.om-card{border-radius:16px;background:var(--surface);border:1px solid var(--border);padding:20px 22px;cursor:pointer;transition:all .3s;}
+.om-card:hover{transform:translateY(-3px);border-color:var(--border-2);}
+.om-card .om-t{font-family:var(--mono);font-weight:800;font-size:15px;color:#fff;display:flex;gap:9px;align-items:center;}
+.om-card .om-t .ic{color:var(--cyan);}
+.om-card .om-sub{margin-top:6px;font-size:13px;color:var(--muted);margin-bottom:14px;}
+.om-card .code .code-body{font-size:12px;padding:12px 14px;}
+.om-flow{display:flex;flex-direction:column;gap:4px;margin-top:14px;}
+.om-line{padding:9px 12px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid var(--border);
+  font-family:var(--mono);font-size:11.5px;color:var(--muted);}
+.om-line.hook{border-color:rgba(139,92,246,.6);color:#D7C8FF;background:linear-gradient(120deg,rgba(139,92,246,.18),rgba(34,211,238,.05));}
+.om-line.val-bad{color:#FFC1C9;border-color:rgba(251,113,133,.4);}
+.om-line.val-good{color:#B7F5D9;border-color:rgba(52,211,153,.4);}
+.om-q{margin-top:12px;font-family:var(--mono);font-size:12px;color:var(--amber);line-height:1.55;}
+/* why chain */
+.why-chain{display:flex;flex-direction:column;gap:6px;margin-top:26px;}
+.wnode{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:14px;background:var(--surface);
+  border:1px solid var(--border);cursor:pointer;transition:all .3s;}
+.wnode .ic{font-size:20px;flex:none;opacity:.7;}
+.wnode .wt{font-family:var(--mono);font-weight:800;font-size:15px;color:var(--muted);letter-spacing:.04em;width:110px;flex:none;}
+.wnode .wq{font-size:14px;color:var(--muted);}
+.wnode:hover{border-color:var(--border-2);transform:translateX(4px);}
+.wnode.lit{border-color:rgba(34,211,238,.5);background:linear-gradient(120deg,rgba(34,211,238,.12),rgba(139,92,246,.05));}
+.wnode.lit .ic{opacity:1;}
+.wnode.lit .wt{color:#fff;}
+.wnode.lit .wq{color:#BFF3FF;}
+.warrow{text-align:center;color:var(--faint);font-size:11px;font-family:var(--mono);}
+.why-note{margin-top:14px;font-family:var(--mono);font-size:12px;color:var(--faint);}
+
+/* gap map */
+.gap-map{display:grid;grid-template-columns:1.3fr .7fr;gap:26px;align-items:stretch;margin-top:28px;}
+.gap-col{display:flex;flex-direction:column;gap:4px;}
+.gap-box{border-radius:16px;padding:18px 20px;border:1px solid var(--border);background:var(--surface);}
+.gap-box .g-t{font-family:var(--mono);font-weight:800;font-size:14px;color:#fff;margin-bottom:10px;}
+.gap-box ul{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:6px;}
+.gap-box li{font-family:var(--mono);font-size:12px;color:var(--muted);padding-left:14px;position:relative;}
+.gap-box li::before{content:"▸";position:absolute;left:0;color:var(--cyan);}
+.gap-box.apk{border-color:rgba(251,146,60,.4);background:linear-gradient(160deg,rgba(251,146,60,.08),rgba(255,255,255,.02));}
+.gap-box.proc{border-color:rgba(34,211,238,.4);background:linear-gradient(160deg,rgba(34,211,238,.08),rgba(255,255,255,.02));}
+.g-arrow{text-align:center;color:var(--faint);font-size:11px;font-family:var(--mono);padding:2px 0;}
+.gap-side{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;}
+.gap-node{border-radius:14px;padding:18px 22px;font-family:var(--mono);font-weight:900;font-size:16px;letter-spacing:.06em;}
+.gap-node.frida{border:1px solid rgba(139,92,246,.5);color:#fff;background:linear-gradient(120deg,rgba(139,92,246,.25),rgba(34,211,238,.08));
+  opacity:.55;filter:grayscale(.4);transition:all .4s;}
+.gap-node.frida .ic{margin-right:8px;}
+.gap-node.frida.lit{opacity:1;filter:none;box-shadow:0 0 34px -8px rgba(139,92,246,.9);}
+.g-note{font-family:var(--mono);font-size:11px;color:var(--faint);}
+.g-val{margin-top:8px;font-family:var(--mono);font-weight:800;font-size:15px;padding:6px 12px;border-radius:9px;display:inline-block;}
+.g-val.val-bad{color:#FFC1C9;border:1px solid rgba(251,113,133,.4);}
+.g-val.val-good{color:#B7F5D9;border:1px solid rgba(52,211,153,.4);}
+
+/* architecture */
+.arch-map{position:relative;padding:22px;border-radius:20px;border:1px solid var(--border-2);
+  background:linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.02));margin-top:28px;}
+.arch-map .am-t{font-family:var(--mono);font-size:12px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;
+  border-bottom:1px solid var(--border);padding-bottom:14px;margin-bottom:18px;display:flex;gap:8px;align-items:center;}
+.arch-col{display:flex;flex-direction:column;gap:12px;}
+.arch-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+.arch-box{padding:12px 16px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);
+  font-family:var(--mono);font-size:12px;color:var(--muted);cursor:pointer;transition:all .25s;flex:none;}
+.arch-box b{color:var(--text);}
+.arch-box:hover{border-color:var(--border-2);transform:translateY(-2px);}
+.arch-box.lit{border-color:rgba(34,211,238,.55);color:#fff;background:linear-gradient(120deg,rgba(34,211,238,.10),transparent);}
+.arch-box.lit b{color:var(--cyan);}
+.arch-arrow{color:var(--cyan);font-size:12px;font-family:var(--mono);}
+.arch-note{margin-top:18px;padding:16px 18px;border-radius:14px;background:var(--surface);border:1px solid var(--border);min-height:70px;}
+.arch-note .t{font-family:var(--mono);font-weight:800;color:#fff;margin-bottom:4px;}
+.arch-note .d{color:var(--muted);font-size:13.5px;}
+
+/* mental-model chain */
+.mm-chain{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:22px;}
+.mmc-node{padding:12px 16px;border-radius:12px;background:var(--surface);border:1px solid var(--border);
+  font-family:var(--mono);font-weight:700;font-size:12px;color:var(--muted);letter-spacing:.03em;}
+.mmc-node.out{border-color:rgba(52,211,153,.5);color:#B7F5D9;background:linear-gradient(120deg,rgba(52,211,153,.12),transparent);}
+.mmc-arrow{color:var(--cyan);font-size:13px;font-family:var(--mono);}
+
+/* targets grid */
+.tg-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:28px;}
+.tg-card{border-radius:15px;background:var(--surface);border:1px solid var(--border);overflow:hidden;cursor:pointer;transition:all .28s;}
+.tg-card:hover{transform:translateY(-3px);border-color:var(--border-2);}
+.tg-card .tg-t{display:flex;align-items:center;gap:11px;padding:16px 18px;font-weight:800;font-size:14.5px;}
+.tg-card .tg-t .ic{flex:none;color:var(--cyan);}
+.tg-card .tg-body{display:none;padding:0 18px 18px;gap:8px;flex-direction:column;}
+.tg-card.open{border-color:rgba(34,211,238,.55);background:linear-gradient(160deg,rgba(34,211,238,.10),rgba(255,255,255,.02));}
+.tg-card.open .tg-body{display:flex;animation:fadeUp .35s ease;}
+.tg-code{font-size:12px;color:var(--amber);padding:10px 13px;border-radius:10px;background:rgba(255,255,255,.03);border:1px dashed var(--border);}
+.tg-why{font-size:13px;color:var(--muted);line-height:1.6;}
+
+/* hook breakdown */
+.hb-list{display:flex;flex-direction:column;gap:8px;}
+.hb-step{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.03);
+  border:1px solid var(--border);opacity:.35;transition:all .35s;}
+.hb-step.lit{opacity:1;border-color:rgba(139,92,246,.5);background:linear-gradient(120deg,rgba(139,92,246,.14),rgba(255,255,255,.02));}
+.hb-step .hb-code{font-family:var(--mono);font-weight:800;font-size:13px;color:var(--cyan);}
+.hb-step .hb-d{font-size:12.5px;color:var(--muted);}
+.hb-list .btn{margin-top:10px;}
+
+/* use cases */
+.uc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:28px;}
+.uc-card{border-radius:15px;background:var(--surface);border:1px solid var(--border);padding:20px;cursor:pointer;transition:all .28s;}
+.uc-card:hover{transform:translateY(-3px);border-color:var(--border-2);}
+.uc-card .uc-t{font-family:var(--mono);font-weight:800;font-size:16px;color:#fff;display:flex;gap:10px;align-items:center;margin-bottom:14px;}
+.uc-card .uc-n{color:var(--cyan);}
+.uc-flow{display:flex;flex-direction:column;gap:4px;max-height:0;overflow:hidden;opacity:0;transition:all .4s ease;}
+.uc-card.open{border-color:rgba(34,211,238,.55);background:linear-gradient(160deg,rgba(34,211,238,.10),rgba(255,255,255,.02));}
+.uc-card.open .uc-flow{max-height:420px;opacity:1;}
+.uc-step{padding:9px 12px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid var(--border);
+  font-family:var(--mono);font-size:11.5px;color:var(--muted);}
+.uc-d{margin-top:12px;font-size:12.5px;color:var(--faint);font-family:var(--mono);line-height:1.5;}
+
+.om-card.on{border-color:rgba(34,211,238,.55);background:linear-gradient(160deg,rgba(34,211,238,.10),rgba(255,255,255,.02));}
+.om-card.on .om-t .ic{color:var(--green);}
+.mmc-node.lit{border-color:rgba(34,211,238,.55);color:#fff;background:linear-gradient(120deg,rgba(34,211,238,.12),rgba(139,92,246,.05));}
+.mmc-node.lit.out{border-color:rgba(52,211,153,.5);color:#B7F5D9;background:linear-gradient(120deg,rgba(52,211,153,.12),transparent);}
+/* ssl pinning flow */
+.pin-flow{display:flex;flex-direction:column;gap:4px;align-items:center;margin-top:26px;}
+.pin-step{padding:12px 20px;border-radius:12px;background:var(--surface);border:1px solid var(--border);
+  font-family:var(--mono);font-size:13px;color:var(--muted);min-width:300px;text-align:center;max-width:100%;}
+.pin-branch{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:6px;}
+.pin-ok,.pin-no{padding:12px 18px;border-radius:12px;font-family:var(--mono);font-size:12px;max-width:320px;text-align:center;}
+.pin-ok{color:#B7F5D9;border:1px solid rgba(52,211,153,.4);background:linear-gradient(120deg,rgba(52,211,153,.08),transparent);}
+.pin-no{color:#FFC1C9;border:1px solid rgba(251,113,133,.4);background:linear-gradient(120deg,rgba(251,113,133,.08),transparent);}
+
+/* root detection list */
+.rd-list{display:flex;flex-direction:column;gap:6px;}
+.rd-item{display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:10px;
+  background:rgba(255,255,255,.04);border:1px solid var(--border);font-family:var(--mono);font-size:12px;color:var(--muted);}
+.rd-item .ic{flex:none;color:var(--amber);}
+
+/* codeshare map */
+.cs-map{display:flex;justify-content:center;margin-top:24px;}
+.cs-col{display:flex;flex-direction:column;gap:6px;align-items:center;}
+.cs-node{padding:14px 22px;border-radius:13px;background:var(--surface);border:1px solid var(--border);
+  font-family:var(--mono);font-size:13px;color:var(--muted);min-width:240px;text-align:center;}
+.cs-node.core{border-color:rgba(139,92,246,.55);color:#fff;background:linear-gradient(120deg,rgba(139,92,246,.22),rgba(34,211,238,.06));
+  font-weight:900;font-size:15px;letter-spacing:.05em;}
+.cs-arrow{color:var(--faint);font-size:12px;font-family:var(--mono);}
+
+/* inside script list */
+.in-list{list-style:none;display:flex;flex-direction:column;gap:8px;margin-top:26px;}
+.in-item{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:13px;background:var(--surface);
+  border:1px solid var(--border);cursor:pointer;transition:all .3s;}
+.in-item .in-n{font-family:var(--mono);font-weight:800;font-size:12px;color:var(--faint);width:30px;flex:none;}
+.in-item b{display:block;font-size:14px;color:var(--muted);}
+.in-item span{font-size:12px;color:var(--faint);}
+.in-item:hover{border-color:var(--border-2);transform:translateX(4px);}
+.in-item.on{border-color:rgba(52,211,153,.5);background:linear-gradient(120deg,rgba(52,211,153,.10),rgba(255,255,255,.02));}
+.in-item.on .in-n{color:var(--green);}
+.in-item.on b{color:#B7F5D9;}
+
+/* manual vs codeshare */
+.mv-card{border-radius:16px;background:var(--surface);border:1px solid var(--border);padding:20px 22px;cursor:pointer;transition:all .3s;}
+.mv-card:hover{transform:translateY(-3px);border-color:var(--border-2);}
+.mv-card .mv-t{font-family:var(--mono);font-weight:800;font-size:14px;color:#fff;display:flex;gap:9px;align-items:center;margin-bottom:14px;}
+.mv-card .mv-t .ic{color:var(--cyan);}
+.mv-flow{display:flex;flex-direction:column;gap:4px;}
+.mv-step{padding:9px 12px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid var(--border);
+  font-family:var(--mono);font-size:11.5px;color:var(--muted);opacity:.4;transition:all .3s;}
+.mv-card .farrow{opacity:.4;}
+.mv-card.lit .mv-step{opacity:1;}
+.mv-card.lit .farrow{opacity:1;}
+
+/* fail flow */
+.fail-flow{display:flex;flex-direction:column;gap:4px;align-items:center;margin-top:24px;}
+.fl-step{padding:11px 18px;border-radius:11px;background:var(--surface);border:1px solid var(--border);
+  font-family:var(--mono);font-size:12.5px;color:var(--muted);min-width:260px;text-align:center;max-width:100%;}
+.fl-step.val-bad{color:#FFC1C9;border-color:rgba(251,113,133,.45);background:linear-gradient(120deg,rgba(251,113,133,.08),transparent);font-weight:800;}
+
+/* workflow chain */
+.wf-chain{display:flex;flex-direction:column;gap:4px;margin-top:28px;}
+.wf-node{padding:13px 16px;border-radius:12px;background:var(--surface);border:1px solid var(--border);
+  font-family:var(--mono);font-size:13px;color:var(--muted);cursor:pointer;transition:all .3s;}
+.wf-node:hover{border-color:var(--border-2);transform:translateX(4px);}
+.wf-node.on{border-color:rgba(34,211,238,.5);color:#fff;background:linear-gradient(120deg,rgba(34,211,238,.12),rgba(139,92,246,.05));}
+.wf-arrow{text-align:center;color:var(--faint);font-size:11px;font-family:var(--mono);}
+
+/* exercise */
+.ex-list{display:flex;flex-direction:column;gap:8px;margin-top:22px;}
+.ex-step{display:flex;align-items:center;gap:14px;padding:13px 16px;border-radius:12px;background:var(--surface);
+  border:1px solid var(--border);font-family:var(--mono);font-size:13px;color:var(--muted);opacity:.35;transition:all .35s;}
+.ex-step .en{font-family:var(--mono);font-weight:800;font-size:12px;color:var(--faint);width:26px;flex:none;}
+.ex-step.lit{opacity:1;border-color:rgba(139,92,246,.5);background:linear-gradient(120deg,rgba(139,92,246,.14),rgba(255,255,255,.02));color:#fff;}
+.ex-step.lit .en{color:var(--cyan);}
+#exTakeaway{display:none;}
+#exTakeaway.show{display:block;animation:fadeUp .5s ease;}
+
+/* comparison table */
+.cmp-table{display:flex;flex-direction:column;gap:0;margin-top:28px;border:1px solid var(--border);border-radius:14px;overflow:hidden;}
+.cmp-row{display:grid;grid-template-columns:140px 1fr;gap:14px;align-items:center;padding:13px 18px;background:var(--surface);border-bottom:1px solid var(--border);}
+.cmp-row:last-child{border-bottom:none;}
+.cmp-row .mono{color:var(--cyan);font-weight:800;font-size:13px;}
+.cmp-row span:last-child{color:var(--muted);font-size:14px;}
+.cmp-row.head{background:rgba(255,255,255,.05);}
+.cmp-row.head span{color:var(--faint);font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;}
+
+/* comparison flow */
+.cmp-flow{display:flex;flex-direction:column;gap:4px;align-items:center;margin-top:28px;}
+.cf-n{padding:12px 20px;border-radius:12px;background:var(--surface);border:1px solid var(--border);
+  font-family:var(--mono);font-size:13px;color:var(--muted);min-width:260px;text-align:center;max-width:100%;cursor:pointer;transition:all .3s;}
+.cf-n.hl{border-color:rgba(139,92,246,.55);color:#fff;background:linear-gradient(120deg,rgba(139,92,246,.2),rgba(34,211,238,.06));font-weight:800;}
+.cf-n.out{border-color:rgba(251,191,36,.5);color:#FFE9B0;background:linear-gradient(120deg,rgba(251,191,36,.12),transparent);}
+.cf-n.on{border-color:rgba(34,211,238,.5);color:#fff;background:linear-gradient(120deg,rgba(34,211,238,.12),rgba(139,92,246,.05));}
+.cf-split{display:flex;gap:12px;justify-content:center;}
+.cf-node{padding:11px 18px;border-radius:12px;background:var(--surface);border:1px solid var(--border);
+  font-family:var(--mono);font-size:12.5px;color:var(--muted);}
+.cf-arrow{color:var(--faint);font-size:11px;font-family:var(--mono);}
+
+/* four-tool mental model */
+.mm4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:28px;}
+.mm4-node{text-align:center;padding:18px 12px;border-radius:14px;background:var(--surface);border:1px solid var(--border);}
+.mm4-node .ic{font-size:22px;display:block;margin-bottom:8px;}
+.mm4-node b{display:block;font-family:var(--mono);font-weight:800;font-size:14px;color:var(--muted);letter-spacing:.05em;}
+.mm4-node span{font-size:11px;color:var(--faint);font-family:var(--mono);}
+.mm4-node.on{border-color:rgba(139,92,246,.55);background:linear-gradient(160deg,rgba(139,92,246,.16),rgba(34,211,238,.05));}
+.mm4-node.on b{color:#fff;}
+.mm4-node.on span{color:#BFF3FF;}
+
+/* quiz */
+.quiz-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:28px;}
+.quiz-card{padding:20px 22px;border-radius:16px;background:var(--surface);border:1px solid var(--border);}
+.quiz-card .qz-q{font-size:14.5px;font-weight:700;color:#fff;line-height:1.5;margin-bottom:14px;}
+.quiz-card .qz-q .qz-tag{font-family:var(--mono);font-size:9.5px;color:var(--cyan);letter-spacing:.12em;text-transform:uppercase;display:block;margin-bottom:6px;}
+.quiz-opt{display:block;width:100%;text-align:left;padding:10px 14px;margin:6px 0;border-radius:10px;border:1px solid var(--border);
+  background:rgba(255,255,255,.03);color:var(--muted);font-size:13px;cursor:pointer;transition:all .2s;font-family:var(--ui);}
+.quiz-opt .ql{font-family:var(--mono);font-weight:800;color:var(--faint);margin-right:8px;font-size:12px;}
+.quiz-opt:hover{border-color:var(--border-2);color:var(--text);}
+.quiz-opt.correct{border-color:var(--green);background:linear-gradient(120deg,rgba(52,211,153,.14),transparent);color:#B7F5D9;}
+.quiz-opt.wrong{border-color:var(--red);background:linear-gradient(120deg,rgba(251,113,133,.12),transparent);color:#FFC1C9;}
+.quiz-opt.dim{opacity:.4;}
+.quiz-fb{display:none;margin-top:12px;padding:13px 15px;border-radius:11px;font-size:13px;line-height:1.6;}
+.quiz-fb.show{display:block;animation:fadeUp .4s ease;}
+.quiz-fb.good{border:1px solid rgba(52,211,153,.45);background:linear-gradient(120deg,rgba(52,211,153,.10),transparent);color:#B7F5D9;}
+.quiz-fb.bad{border:1px solid rgba(251,146,60,.45);background:linear-gradient(120deg,rgba(251,146,60,.08),transparent);color:#FFD9A8;}
+.quiz-score{margin-top:24px;text-align:center;}
+.quiz-score .bar{width:300px;max-width:86%;height:11px;border-radius:11px;background:rgba(255,255,255,.08);overflow:hidden;margin:0 auto 12px;}
+.quiz-score .bar #scoreFill{display:block;height:100%;width:0%;background:var(--grad);border-radius:11px;transition:width .6s ease;}
+.quiz-score .score-txt{font-family:var(--mono);font-weight:800;color:#fff;font-size:15px;letter-spacing:.05em;}
+
+/* footer */
+.site-footer{border-top:1px solid var(--border);padding:40px 44px 46px;text-align:center;background:linear-gradient(180deg,transparent,rgba(7,9,13,.8));}
+.site-footer .flogo{font-family:var(--mono);font-weight:900;font-size:20px;color:#fff;letter-spacing:.04em;}
+.site-footer .flogo .g{background:var(--grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;}
+.site-footer .fsub{margin-top:8px;color:var(--muted);font-size:13.5px;max-width:52ch;margin-left:auto;margin-right:auto;}
+.site-footer .fmeta{margin-top:6px;font-size:11px;color:var(--faint);font-family:var(--mono);}
+.site-footer .fbtns{margin-top:16px;}
+
+/* responsive */
+@media (min-width:1025px){.topbar{display:none;}}
+@media (max-width:1100px){.uc-grid{grid-template-columns:1fr;}}
+@media (max-width:1024px){
+  .sidebar{transform:translateX(-100%);transition:transform .3s ease;}
+  .sidebar.open{transform:none;box-shadow:30px 0 80px -30px rgba(0,0,0,.8);}
+  .topbar{display:flex;}
+  .content,.site-footer{margin-left:0;}
+  .hero-layout,.two-col,.gap-map{grid-template-columns:1fr;}
+  .tg-grid,.quiz-grid{grid-template-columns:1fr;}
+  .mm4{grid-template-columns:1fr 1fr;}
+  .section{padding:44px 26px 34px;}
+}
+@media (max-width:760px){
+  .crow{grid-template-columns:1fr;gap:8px;}
+  .crow .cmid{flex-direction:row;gap:8px;justify-content:center;}
+  .hero{padding:70px 20px 40px;}
+  .section{padding:40px 18px 28px;}
+  .hook-list{grid-template-columns:1fr;}
+}
+@media (max-width:520px){
+  .mm4{grid-template-columns:1fr;}
+  .cmp-row{grid-template-columns:1fr;gap:4px;}
+  .site-footer{padding:28px 18px 36px;}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001s !important;animation-iteration-count:1 !important;transition-duration:.001s !important;}
+  html{scroll-behavior:auto;}
+  .reveal{opacity:1;transform:none;}
+}
+/* ===== root-detection module additions ===== */
+.ic2{font-family:var(--mono);font-size:.88em;color:var(--cyan);background:rgba(255,255,255,.05);border:1px solid var(--border);padding:1px 7px;border-radius:6px;white-space:nowrap;}
+.mmc-node.hi{border-color:rgba(52,211,153,.5);color:#B7F5D9;background:linear-gradient(120deg,rgba(52,211,153,.12),transparent);font-weight:800;}
+
+/* terminal command block */
+.cmd{margin-top:14px;border-radius:12px;border:1px solid var(--border-2);background:#0A0E16;overflow:hidden;font-family:var(--mono);}
+.cmd-head{display:flex;align-items:center;gap:8px;padding:8px 13px;background:rgba(255,255,255,.03);border-bottom:1px solid var(--border);font-size:10.5px;color:var(--faint);letter-spacing:.08em;}
+.cmd-head .cx{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);}
+.cmd-body{padding:13px 15px;font-size:12.5px;line-height:1.75;overflow-x:auto;color:var(--text);white-space:pre;}
+.cmd-body .d{color:var(--green);user-select:none;}
+.cmd-body .cm{color:var(--faint);}
+.cmd-body .ok{color:var(--green);}
+.cmd-body .warn{color:var(--amber);}
+
+/* flag breakdown rows */
+.cmd-rows{display:flex;flex-direction:column;gap:6px;margin-top:14px;}
+.cmd-row{display:grid;grid-template-columns:190px 1fr;gap:12px;align-items:center;padding:10px 14px;border-radius:11px;background:rgba(255,255,255,.03);border:1px solid var(--border);}
+.cmd-row .f{font-family:var(--mono);font-weight:800;font-size:12px;color:var(--green);}
+.cmd-row .d{font-size:13px;color:var(--muted);}
+
+/* numbered lab steps */
+.lab-list{display:flex;flex-direction:column;gap:9px;margin-top:22px;}
+.lab-step{display:flex;gap:15px;padding:15px 17px;border-radius:14px;background:var(--surface);border:1px solid var(--border);opacity:.32;transition:all .35s;}
+.lab-step.lit{opacity:1;border-color:rgba(34,211,238,.5);background:linear-gradient(120deg,rgba(34,211,238,.10),rgba(255,255,255,.02));}
+.lab-step .ln{font-family:var(--mono);font-weight:800;font-size:12px;color:var(--faint);width:22px;flex:none;padding-top:2px;}
+.lab-step.lit .ln{color:var(--cyan);}
+.lab-step .lb{flex:1;min-width:0;}
+.lab-step .lb b{display:block;font-size:14.5px;color:var(--text);}
+.lab-step .lb p{font-size:13.5px;color:var(--muted);line-height:1.6;margin-top:4px;}
+.lab-step .lb p b{display:inline;color:var(--text);font-size:13.5px;}
+.lab-step .lb .cmd{margin-top:12px;}
+.lab-step .lb .cmd-rows{margin-top:10px;}
+.lab-step .lb .expected{margin-top:10px;}
+.lab-list .btn{margin-top:10px;align-self:flex-start;}
+
+/* expected-result chip */
+.expected{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11px;color:#B7F5D9;border:1px dashed rgba(52,211,153,.45);background:rgba(52,211,153,.08);padding:5px 11px;border-radius:999px;}
+.expected.warn{color:#FFD9A8;border-color:rgba(251,146,60,.45);background:rgba(251,146,60,.08);}
+
+/* attack surface pillars */
+.att-map{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:26px;}
+.att-pillar{border-radius:15px;background:var(--surface);border:1px solid var(--border);padding:18px;cursor:pointer;transition:all .3s;}
+.att-pillar:hover{transform:translateY(-3px);border-color:var(--border-2);}
+.att-pillar .at-t{font-family:var(--mono);font-weight:800;font-size:14px;color:#fff;display:flex;gap:9px;align-items:center;margin-bottom:12px;}
+.att-pillar .at-items{display:flex;flex-direction:column;gap:5px;max-height:0;overflow:hidden;opacity:0;transition:all .4s ease;}
+.att-pillar.open{border-color:rgba(34,211,238,.55);background:linear-gradient(160deg,rgba(34,211,238,.10),rgba(255,255,255,.02));}
+.att-pillar.open .at-items{max-height:260px;opacity:1;}
+.at-item{padding:8px 11px;border-radius:9px;background:rgba(255,255,255,.03);border:1px solid var(--border);font-family:var(--mono);font-size:11.5px;color:var(--muted);}
+.at-tools{display:flex;gap:12px;justify-content:center;margin-top:16px;flex-wrap:wrap;}
+.at-tool{padding:11px 20px;border-radius:12px;font-family:var(--mono);font-weight:800;font-size:13px;}
+.at-tool.frida{color:#fff;border:1px solid rgba(139,92,246,.5);background:linear-gradient(120deg,rgba(139,92,246,.18),rgba(34,211,238,.05));}
+.at-tool.burp{color:#fff;border:1px solid rgba(251,146,60,.5);background:linear-gradient(120deg,rgba(251,146,60,.16),rgba(255,255,255,.02));}
+
+/* decision tree nodes */
+.tree-flow{display:flex;flex-direction:column;gap:4px;align-items:center;margin-top:26px;}
+.tree-node{min-width:300px;max-width:100%;text-align:center;padding:12px 20px;border-radius:12px;background:var(--surface);border:1px solid var(--border);font-family:var(--mono);font-size:13px;color:var(--muted);opacity:.3;transition:all .35s;}
+.tree-node.lit{opacity:1;}
+.tree-node.good{color:#B7F5D9;border-color:rgba(52,211,153,.45);background:linear-gradient(120deg,rgba(52,211,153,.08),transparent);font-weight:800;}
+.tree-node.bad{color:#FFC1C9;border-color:rgba(251,113,133,.45);background:linear-gradient(120deg,rgba(251,113,133,.08),transparent);font-weight:800;}
+.tree-arrow{color:var(--faint);font-family:var(--mono);font-size:11px;opacity:.3;transition:opacity .35s;}
+.tree-arrow.lit{opacity:1;}
+
+/* reality vs perception demo */
+.rp{display:grid;grid-template-columns:1fr 1fr;gap:26px;align-items:start;margin-top:24px;}
+.rp-box{border-radius:15px;padding:18px 20px;border:1px solid var(--border);background:var(--surface);}
+.rp-box .rp-t{font-family:var(--mono);font-weight:800;font-size:12px;letter-spacing:.12em;color:var(--faint);margin-bottom:10px;}
+.rp-box .rp-v{font-family:var(--mono);font-weight:900;font-size:16px;padding:11px 14px;border-radius:11px;text-align:center;}
+.rp-box.reality .rp-v{color:#fff;border:1px solid var(--border-2);background:rgba(255,255,255,.05);}
+.rp-box.perception .rp-v.bad{color:#FFC1C9;border:1px solid rgba(251,113,133,.45);background:linear-gradient(120deg,rgba(251,113,133,.08),transparent);}
+.rp-box.perception .rp-v.good{color:#B7F5D9;border:1px solid rgba(52,211,153,.45);background:linear-gradient(120deg,rgba(52,211,153,.10),transparent);}
+.rp-note{margin-top:12px;font-size:13px;color:var(--muted);line-height:1.6;}
+
+/* intercept flow */
+.int-flow{display:flex;flex-direction:column;gap:4px;align-items:center;margin-top:24px;}
+.int-node{min-width:280px;max-width:100%;text-align:center;padding:11px 16px;border-radius:11px;background:var(--surface);border:1px solid var(--border);font-family:var(--mono);font-size:12px;color:var(--muted);}
+.int-node.hook{color:#D7C8FF;border-color:rgba(139,92,246,.6);background:linear-gradient(120deg,rgba(139,92,246,.18),rgba(34,211,238,.05));}
+.int-node.out{color:#B7F5D9;border-color:rgba(52,211,153,.45);background:linear-gradient(120deg,rgba(52,211,153,.08),transparent);}
+
+@media (max-width:1024px){
+  .att-map,.rp{grid-template-columns:1fr;}
+  .cmd-row{grid-template-columns:1fr;gap:4px;}
+}
+@media (max-width:600px){
+  .at-tools{flex-direction:column;align-items:center;}
+}
+</style>
+</head>
+<body>
+
+<div class="bg"></div>
+<div class="bg-grid"></div>
+<div class="bg-glow"><i></i><i></i></div>
+<canvas id="particles" aria-hidden="true"></canvas>
+<div class="spotlight" id="spot" aria-hidden="true"></div>
+
+<aside class="sidebar" id="sidebar" aria-label="Course navigation">
+  <div class="s-brand">
+    <div class="mark">RD</div>
+    <div class="txt"><b>Dynamic Analysis</b><span>Phase 1–6 · Root Detection</span></div>
+  </div>
+  <div class="s-progress">
+    <div class="lbl"><span>PHASE PROGRESS</span><b id="progPct">0%</b></div>
+    <div class="bar"><i id="progBar"></i></div>
+    <div class="steps"><span id="progSteps">0 / 7 milestones</span></div>
+  </div>
+  <div id="sGroups"></div>
+</aside>
+
+<header class="topbar">
+  <button id="drawerBtn" aria-label="Open navigation">☰</button>
+  <div class="tb-brand"><span class="dot"></span>Dynamic Analysis — Root Detection</div>
+  <div class="tb-progress"><span id="owPct">0%</span><div class="tb-bar"><i id="owBar"></i></div></div>
+</header>
+
+<div class="drawer-overlay" id="drawerOv"></div>
+
+<main class="content">
+<section class="hero section" id="hero">
+  <div class="hero-grid">
+    <div class="hero-badges reveal in">
+      <span class="badge accent"><span class="ic">◆</span> Practical Dynamic Analysis</span>
+      <span class="badge"><span class="ic">🐐</span> AndroGoat</span>
+      <span class="badge"><span class="ic">🧬</span> Frida Runtime</span>
+      <span class="badge"><span class="ic">🔓</span> Root Detection</span>
+    </div>
+    <h1 class="hero-title reveal in">ROOT DETECTION<br><span class="g">DYNAMIC ANALYSIS</span></h1>
+    <p class="hero-sub reveal in">Static analysis found the protections. Now we <b>run the app and test them live</b> — proof of exploitation, not theory.</p>
+
+    <div class="hero-layout">
+      <div>
+        <p class="reveal in" style="font-family:var(--mono);font-size:12.5px;color:var(--muted);margin-bottom:14px;">Where we are in the module:</p>
+        <div class="mm-chain reveal in" style="justify-content:flex-start;">
+          <div class="mmc-node">MobSF</div><div class="mmc-arrow">→</div>
+          <div class="mmc-node">Static</div><div class="mmc-arrow">→</div>
+          <div class="mmc-node hi">ROOT DETECTION</div><div class="mmc-arrow">→</div>
+          <div class="mmc-node">Emulator · Network · Objection</div>
+        </div>
+
+        <div class="hero-ask reveal in">
+          <b>“Static analysis told us root detection logic is present. How do we prove whether it actually protects the application?”</b><br>
+          By dynamic testing — running the app and manipulating its real-time behavior.
+        </div>
+
+        <div class="dec-flow reveal in">
+          <div class="df-node"><span class="ic">📊</span><b>STATIC</b><span>finds the protections</span></div>
+          <div class="df-arrow">▼</div>
+          <div class="df-node proc"><span class="ic">🧬</span><b>DYNAMIC</b><span>tests them while the app runs</span></div>
+        </div>
+
+        <div class="hero-cta reveal in">
+          <button class="btn primary" id="startBtn">ENTER ROOT DETECTION <span>→</span></button>
+          <button class="btn ghost" id="jumpBtn">Jump to the AndroGoat lab</button>
+        </div>
+      </div>
+
+      <div class="hero-right">
+        <div class="frida-badge reveal">
+          <div class="mt">DYNAMIC ANALYSIS</div>
+          <div class="ms"><b>Proof of exploitation</b> — observe and manipulate a running application.</div>
+          <div class="pill"><span class="ic">▣</span> Runtime · No APK modification · In-memory</div>
+        </div>
+        <div class="glass reveal" style="padding:18px 20px;">
+          <div style="font-family:var(--mono);font-weight:800;font-size:13px;color:var(--green);">🔑 The golden rule of this phase</div>
+          <p style="font-size:13px;color:var(--muted);margin-top:8px;">We never <b style="color:#fff;">remove root</b> from the emulator. We change what the application <b style="color:#fff;">believes about its device</b> — the device stays rooted the whole time.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="section" id="attack">
+  <span class="sec-label reveal">Phase 1 · Dynamic Analysis Attack Surface</span>
+  <h2 class="sec-title reveal">One Visual Before Any <span class="g">Commands</span></h2>
+  <p class="sec-sub reveal">A running Android application has three surfaces we can study. Click each pillar to expand what a pentester looks at — then see the two tools that reach into them.</p>
+
+  <div class="att-map reveal" id="attMap">
+    <div class="att-pillar" data-p="1">
+      <div class="at-t"><span class="ic">📱</span> Device Environment</div>
+      <div class="at-items">
+        <div class="at-item">Root Detection</div>
+        <div class="at-item">Emulator Detection</div>
+        <div class="at-item">Debug Detection</div>
+      </div>
+    </div>
+    <div class="att-pillar" data-p="2">
+      <div class="at-t"><span class="ic">⚙️</span> Runtime Logic</div>
+      <div class="at-items">
+        <div class="at-item">Methods</div>
+        <div class="at-item">Objects</div>
+        <div class="at-item">Values</div>
+      </div>
+    </div>
+    <div class="att-pillar" data-p="3">
+      <div class="at-t"><span class="ic">🌐</span> Network Communication</div>
+      <div class="at-items">
+        <div class="at-item">TLS / HTTPS</div>
+        <div class="at-item">SSL Pinning</div>
+        <div class="at-item">API Traffic</div>
+      </div>
+    </div>
+  </div>
+  <div class="at-tools reveal">
+    <div class="at-tool frida">🧬 FRIDA — device + runtime</div>
+    <div class="at-tool burp">🔍 BURP — network</div>
+  </div>
+
+  <div class="two-col">
+    <div class="glass reveal" style="padding:20px 22px;">
+      <div class="flow-t">STATIC ANALYSIS</div>
+      <div class="flow-col">
+        <div class="fstep">“What weaknesses exist in the design &amp; code?”</div>
+        <div class="farrow">▼</div>
+        <div class="fstep val-bad">THEORY OF WEAKNESS</div>
+      </div>
+    </div>
+    <div class="glass reveal" style="padding:20px 22px;">
+      <div class="flow-t">DYNAMIC ANALYSIS</div>
+      <div class="flow-col">
+        <div class="fstep">“Can we exploit those weaknesses during execution?”</div>
+        <div class="farrow">▼</div>
+        <div class="fstep val-good">PROOF OF EXPLOITATION</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout c-cyan">
+    <span class="ct">Why this distinction matters now</span>
+    <p>MobSF and JADX read the <b>blueprint</b>. They answer “does a root check exist?” — but they cannot answer “does it actually stop a rooted device?” Only running the app and testing it live can.</p>
+  </div>
+
+  <div class="big-statement reveal">
+    <div class="bs">STATIC ANALYSIS FINDS THE PROTECTIONS.<br><span class="g">DYNAMIC ANALYSIS TESTS WHETHER THEY ACTUALLY PROTECT THE APPLICATION.</span></div>
+  </div>
+</section>
+<section class="section" id="why">
+  <span class="sec-label reveal">Phase 2 · Root Detection — The Defender's Problem</span>
+  <h2 class="sec-title reveal">Why Does an App Care If the Phone Is <span class="g">Rooted?</span></h2>
+  <p class="sec-sub reveal">Before any bypass, understand the problem the developer is solving. Ask the question first — then reveal the reasoning.</p>
+
+  <div class="hero-ask reveal" style="margin-top:22px;">
+    <b>“Why would a banking application refuse to run on a rooted phone?”</b><br>
+    Say your answer out loud before revealing it.
+  </div>
+  <button class="btn sm primary" id="revealWhy" style="margin-top:14px;">REVEAL THE REASON →</button>
+  <div class="answer" id="whyBox" style="margin-top:20px;">
+    <div class="a-t"><span class="ic">🧠</span> The developer's answer</div>
+    <p>Rooting an Android device grants <b>administrator-level control (UID 0)</b> over the OS. A normal app runs inside a <b>sandbox</b> and cannot touch other apps' data, system files, protected memory, or security configurations. On a rooted device those walls disappear — so the app assumes the device may be <b>attacker-controlled</b>.</p>
+  </div>
+
+  <div class="two-col" style="margin-top:26px;">
+    <div class="glass reveal" style="padding:20px 22px;">
+      <div class="flow-t">NORMAL ANDROID</div>
+      <div class="flow-col">
+        <div class="fstep">📱 App Sandbox</div>
+        <div class="farrow">▼</div>
+        <div class="fstep val-good">Restricted Access</div>
+      </div>
+    </div>
+    <div class="glass reveal" style="padding:20px 22px;">
+      <div class="flow-t">ROOTED ANDROID</div>
+      <div class="flow-col">
+        <div class="fstep">🧨 Privileged Control</div>
+        <div class="farrow">▼</div>
+        <div class="fstep val-bad">App files · Processes · Memory · System config</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout c-amber">
+    <span class="ct">Defender's perspective — the threat being stopped</span>
+    <p>High-security apps (banking, wallets, DRM) block rooted devices because root lets an attacker <b>dump app memory</b>, <b>extract encryption keys</b>, <b>hook logic checks</b>, and <b>modify transaction values</b>. A rooted device weakens the assumptions the app makes about device integrity.</p>
+  </div>
+  <div class="callout c-green">
+    <span class="ct">Pentester's perspective — the assumption being tested</span>
+    <p>We are not defending anything — we test the assumption. MobSF already told us “root detection logic present.” Our question: <b>is that check actually effective?</b> A successful bypass demonstrates the protection is client-side-only and can be influenced without changing the device itself.</p>
+  </div>
+</section>
+<section class="section" id="how">
+  <span class="sec-label reveal">Phase 3 · How Apps Detect Root Internally</span>
+  <h2 class="sec-title reveal">The App's Detection <span class="g">Logic</span></h2>
+  <p class="sec-sub reveal">Apps don't magically know root exists. They run <b>logical checks</b> — like a security guard — and combine the signals into one decision. Click each check to open it.</p>
+
+  <div class="tg-grid" id="tgGrid">
+    <div class="tg-card reveal" data-tg="1">
+      <div class="tg-t"><span class="ic">📁</span> su Binary Presence</div>
+      <div class="tg-body">
+        <div class="tg-code mono">/system/xbin/su · /system/bin/su</div>
+        <div class="tg-why">Rooted devices install a special binary. If the app finds it, the device is likely rooted. Analogy: a restricted building that spots a “master key” assumes someone can open every room.</div>
+      </div>
+    </div>
+    <div class="tg-card reveal" data-tg="2">
+      <div class="tg-t"><span class="ic">📂</span> Dangerous System Paths</div>
+      <div class="tg-body">
+        <div class="tg-code mono">/system/ · /data/ · /vendor/</div>
+        <div class="tg-why">Apps check whether sensitive directories are writable. If writable → system protections are broken → root suspected. Analogy: a bank vault door that can be edited means compromise.</div>
+      </div>
+    </div>
+    <div class="tg-card reveal" data-tg="3">
+      <div class="tg-t"><span class="ic">📦</span> Root Management Apps</div>
+      <div class="tg-body">
+        <div class="tg-code mono">Magisk · SuperSU · KingRoot · RootCloak</div>
+        <div class="tg-why">The app scans installed packages for root managers. If a root manager exists → root is likely enabled.</div>
+      </div>
+    </div>
+    <div class="tg-card reveal" data-tg="4">
+      <div class="tg-t"><span class="ic">⚙️</span> System Properties &amp; Runtime</div>
+      <div class="tg-body">
+        <div class="tg-code mono">ro.secure · ro.debuggable · service.adb.root</div>
+        <div class="tg-why">Rooted devices expose tell-tale properties (ro.debuggable=1, ro.secure=0). An app can also try to actually start a root shell with <span class="mono">Runtime.exec("su")</span> — if it runs, root is confirmed.</div>
+      </div>
+    </div>
+  </div>
+
+  <p class="sec-sub reveal" style="margin-top:26px;">All of these signals feed <b>one</b> decision. Watch it execute, step by step:</p>
+  <div class="tree-flow reveal" id="treeFlow">
+    <div class="tree-node lit">📱 Application</div>
+    <div class="tree-arrow lit">▼</div>
+    <div class="tree-node" data-t="1">Check su binaries &amp; writable paths</div>
+    <div class="tree-arrow" data-t="1">▼</div>
+    <div class="tree-node" data-t="2">Check root-management packages</div>
+    <div class="tree-arrow" data-t="2">▼</div>
+    <div class="tree-node" data-t="3">Check system properties</div>
+    <div class="tree-arrow" data-t="3">▼</div>
+    <div class="tree-node" data-t="4">Runtime.exec("su")</div>
+    <div class="tree-arrow" data-t="4">▼</div>
+    <div class="tree-node" data-t="5">Security decision</div>
+    <div class="tree-arrow" data-t="5">▼</div>
+    <div class="tree-node bad" data-t="6">🔒 BLOCK</div>
+  </div>
+  <button class="btn sm primary" id="treeNext" style="margin-top:14px;">STEP THROUGH THE CHECK →</button>
+
+  <div class="big-statement reveal">
+    <div class="bs">DO WE NEED TO ACTUALLY REMOVE ROOT? <span class="g">NO.</span><br><span class="g">WE ONLY TEST WHETHER THE APPLICATION'S DETECTION LOGIC CAN BE INFLUENCED.</span></div>
+  </div>
+</section>
+<section class="section" id="lab">
+  <span class="sec-label reveal">Phase 4 · Root Detection Bypass Lab</span>
+  <h2 class="sec-title reveal">AndroGoat — Bypass at <span class="g">Runtime</span></h2>
+  <p class="sec-sub reveal">The first real Frida attack lab. Work through the steps in order — each one reveals why the next exists. No copy-paste without knowing the step.</p>
+
+  <div class="lab-list" id="labList">
+    <div class="lab-step" data-l="1">
+      <div class="ln">01</div>
+      <div class="lb">
+        <b>LAB OBJECTIVE</b>
+        <p>Detect how AndroGoat checks for root, dynamically analyze that behavior, then bypass the detection at runtime using a Frida CodeShare script — <b>without modifying the APK</b>.</p>
+      </div>
+    </div>
+    <div class="lab-step" data-l="2">
+      <div class="ln">02</div>
+      <div class="lb">
+        <b>ENVIRONMENT</b>
+        <p><b>Kali Linux</b> — Frida client 16.4.2 · <b>Genymotion emulator</b> (Android 10, rooted) — frida-server 16.4.2 running inside it · <b>AndroGoat</b> installed and launchable.</p>
+        <div class="cmd">
+          <div class="cmd-head"><span class="cx"></span> dynamic analysis environment</div>
+          <div class="cmd-body"><span class="d">$</span> frida --version
+16.4.2   <span class="cm"># client on Kali</span>
+<span class="d">$</span> adb shell ps | grep frida
+frida-server   <span class="cm"># running inside the emulator</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="lab-step" data-l="3">
+      <div class="ln">03</div>
+      <div class="lb">
+        <b>BASELINE TEST</b>
+        <p>Launch AndroGoat → open the <b>Root Detection</b> challenge → tap <b>CHECK ROOT</b>. Record what the app says <i>before</i> any instrumentation.</p>
+        <p><span class="expected">EXPECTED RESULT — Device is rooted</span></p>
+      </div>
+    </div>
+    <div class="lab-step" data-l="4">
+      <div class="ln">04</div>
+      <div class="lb">
+        <b>OBSERVATION — WHAT SECURITY MECHANISM IS RESPONSIBLE?</b>
+        <p>The popup proves the app contains <b>root detection logic</b> and that our rooted emulator triggers it. This is the mechanism we will target. Static analysis predicted it (MobSF listed “root detection logic present”); now we have proof it executes.</p>
+      </div>
+    </div>
+    <div class="lab-step" data-l="5">
+      <div class="ln">05</div>
+      <div class="lb">
+        <b>PENTESTING HYPOTHESIS</b>
+        <p>The decision is made <b>inside the running app at runtime</b>. If we can influence the values the app's checks observe — without changing the device — the decision should change too.</p>
+      </div>
+    </div>
+    <div class="lab-step" data-l="6">
+      <div class="ln">06</div>
+      <div class="lb">
+        <b>IDENTIFY THE TARGET PACKAGE</b>
+        <p>Frida needs the exact package name to attach to the process. Find it on the device:</p>
+        <div class="cmd">
+          <div class="cmd-head"><span class="cx"></span> kali terminal — on the connected emulator</div>
+          <div class="cmd-body"><span class="d">$</span> adb shell pm list packages | grep goat
+package:owasp.sat.agoat</div>
+        </div>
+        <p><span class="mono">pm list packages</span> enumerates installed apps; <span class="mono">grep goat</span> filters for AndroGoat.</p>
+      </div>
+    </div>
+    <div class="lab-step" data-l="7">
+      <div class="ln">07</div>
+      <div class="lb">
+        <b>FRIDA ACTION — LOAD THE CODESHARE SCRIPT</b>
+        <p>Instead of writing hooks by hand, load a ready-made script. It is a normal Frida script — not magic — it just contains many pre-written hooks (Phase 5 shows what is inside).</p>
+        <div class="cmd">
+          <div class="cmd-head"><span class="cx"></span> kali terminal — inside the frida16 virtualenv</div>
+          <div class="cmd-body"><span class="d">$</span> frida --codeshare dzonerzy/fridantiroot -f owasp.sat.agoat --no-pause</div>
+        </div>
+        <div class="cmd-rows">
+          <div class="cmd-row"><span class="f">--codeshare dzonerzy/fridantiroot</span><span class="d">Load the public community root-bypass script.</span></div>
+          <div class="cmd-row"><span class="f">-f</span><span class="d">Spawn (launch) the target application process under Frida.</span></div>
+          <div class="cmd-row"><span class="f">owasp.sat.agoat</span><span class="d">The package name being instrumented.</span></div>
+          <div class="cmd-row"><span class="f">--no-pause</span><span class="d">Resume the app immediately after injection.</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="lab-step" data-l="8">
+      <div class="ln">08</div>
+      <div class="lb">
+        <b>WHAT HAPPENS INTERNALLY?</b>
+        <p>Conceptually, every time the app asks a root-related question, Frida is now in the middle of that call:</p>
+        <div class="int-flow">
+          <div class="int-node">App calls a security API (e.g. File.exists, Runtime.exec)</div>
+          <div class="int-node hook">🧬 Frida hook intercepts the call</div>
+          <div class="int-node">Hook observes / modifies the behavior</div>
+          <div class="int-node">App receives the manipulated result</div>
+          <div class="int-node out">Security decision changes</div>
+        </div>
+      </div>
+    </div>
+    <div class="lab-step" data-l="9">
+      <div class="ln">09</div>
+      <div class="lb">
+        <b>RETEST</b>
+        <p>Inside the emulator, open <b>Root Detection</b> again → tap <b>CHECK ROOT</b>.</p>
+        <p><span class="expected">EXPECTED RESULT — Device is not rooted</span></p>
+        <p>The exact same app, the exact same device — only the runtime behavior changed.</p>
+      </div>
+    </div>
+    <div class="lab-step" data-l="10">
+      <div class="ln">10</div>
+      <div class="lb">
+        <b>SECURITY IMPACT</b>
+        <p>A successful bypass means the app's <b>security trust model collapses</b> on compromised devices: sensitive operations now run on an attacker-controlled device. Real-world apps therefore combine root detection with emulator detection, SSL pinning, anti-debugging and integrity checks — layered defenses, never one boolean.</p>
+      </div>
+    </div>
+    <div class="lab-step" data-l="11">
+      <div class="ln">11</div>
+      <div class="lb">
+        <b>REMEDIATION — DEFENDER LESSON</b>
+        <p>Do not trust a single client-side check. Apply layered detection, validate critical actions <b>server-side</b>, and use hardware-backed attestation (Play Integrity / SafetyNet) that instrumentation cannot trivially spoof. This lab runs against a training app — hardened production apps may also detect the instrumentation itself.</p>
+      </div>
+    </div>
+    <button class="btn sm primary" id="labNext">REVEAL NEXT STEP →</button>
+  </div>
+
+  <div class="big-statement reveal" style="margin-top:34px;">
+    <div class="bs">THE WHOLE LESSON IN ONE PAIR OF BOXES</div>
+    <p>Watch what actually changed — and what did not:</p>
+  </div>
+  <div class="rp reveal" id="rpDemo">
+    <div class="rp-box reality">
+      <div class="rp-t">REALITY — THE DEVICE</div>
+      <div class="rp-v" id="realVal">Device = ROOTED</div>
+      <div class="rp-note">Nothing about the emulator changed. Root is still present. We never removed it.</div>
+    </div>
+    <div class="rp-box perception">
+      <div class="rp-t">APPLICATION PERCEPTION</div>
+      <div class="rp-v bad" id="perVal">Device = ROOTED</div>
+      <div class="rp-note">Only what the app <b>observes</b> through its checks changed. Perception ≠ reality.</div>
+    </div>
+  </div>
+  <button class="btn sm primary" id="rpHook" style="margin-top:14px;">APPLY FRIDA HOOK →</button>
+</section>
+<section class="section" id="inside">
+  <span class="sec-label reveal">Phase 5 · Destroy the Magic</span>
+  <h2 class="sec-title reveal">Inside the <span class="g">CodeShare Script</span></h2>
+  <p class="sec-sub reveal">Before the lab feels like “just a command,” open the box. <b>CodeShare ≠ magic.</b> A CodeShare script is JavaScript containing multiple pre-written Frida hooks. Click each layer to see what fridantiroot actually does.</p>
+
+  <ul class="in-list" id="inList">
+    <li class="in-item reveal" data-in="1"><span class="in-n">01</span><div><b>File existence checks</b><span>Hooks java.io.File.exists() — if the path is an su binary, pretend it doesn't exist.</span></div></li>
+    <li class="in-item reveal" data-in="2"><span class="in-n">02</span><div><b>Package checks</b><span>Hooks ApplicationPackageManager.getInstalledPackages() — hides Magisk, SuperSU, RootCloak from the app's view.</span></div></li>
+    <li class="in-item reveal" data-in="3"><span class="in-n">03</span><div><b>System property checks</b><span>Hooks SystemProperties.get() — returns safer-looking values (ro.debuggable → 0, ro.secure → 1).</span></div></li>
+    <li class="in-item reveal" data-in="4"><span class="in-n">04</span><div><b>Runtime command execution</b><span>Hooks Runtime.exec("su") — prevents a root shell from starting, hiding root access.</span></div></li>
+  </ul>
+
+  <div class="callout c-amber">
+    <span class="ct">What this means in practice</span>
+    <p>fridantiroot does <b>not</b> target one method. It <b>neutralizes common root-detection patterns globally</b> — binaries, packages, properties and runtime execution. That is why the same script can work against AndroGoat <i>and</i> a second app.</p>
+  </div>
+  <div class="callout c-red">
+    <span class="ct">The honest limit</span>
+    <p>Broad coverage is not universal coverage. If an app uses an unusual detection method, native code, or detects Frida itself, this generic script may fail. <b>Understand the hook before relying on the script.</b></p>
+  </div>
+</section>
+<section class="section" id="rootchecker">
+  <span class="sec-label reveal">Phase 6 · A Second Root Lab</span>
+  <h2 class="sec-title reveal">Root Checker <span class="g">Pro</span></h2>
+  <p class="sec-sub reveal">Why a second app? Otherwise students may think “AndroGoat is intentionally vulnerable, so Frida only works there.” A different app shows the <b>same class of decision</b> — implemented differently — can be influenced the same way.</p>
+
+  <div class="hero-ask reveal" style="margin-top:22px;">
+    <b>“If a real utility app performs multi-stage root verification, will a generic script still change its verdict?”</b><br>
+    Let's find out — on a dedicated root-checking app.
+  </div>
+
+  <p class="sec-sub reveal" style="margin-top:26px;">Root Checker Pro verifies root in <b>stages</b>. Open each:</p>
+  <div class="tg-grid" id="tgGrid2">
+    <div class="tg-card reveal" data-tg="1">
+      <div class="tg-t"><span class="ic">1️⃣</span> SU Binary Scan</div>
+      <div class="tg-body">
+        <div class="tg-code mono">su · busybox · supersu · magisk</div>
+        <div class="tg-why">Searches the filesystem for root binaries and managers.</div>
+      </div>
+    </div>
+    <div class="tg-card reveal" data-tg="2">
+      <div class="tg-t"><span class="ic">2️⃣</span> Runtime Command Execution</div>
+      <div class="tg-body">
+        <div class="tg-code mono">Runtime.getRuntime().exec("su")</div>
+        <div class="tg-why">Actually tries to start a root shell. If the command executes, root is present.</div>
+      </div>
+    </div>
+    <div class="tg-card reveal" data-tg="3">
+      <div class="tg-t"><span class="ic">3️⃣</span> UID Verification</div>
+      <div class="tg-body">
+        <div class="tg-code mono">uid == 0 ?</div>
+        <div class="tg-why">Checks whether the process runs as root — a sample readout: uid=0(root) gid=0(root).</div>
+      </div>
+    </div>
+    <div class="tg-card reveal" data-tg="4">
+      <div class="tg-t"><span class="ic">🔀</span> Combined Verdict</div>
+      <div class="tg-body">
+        <div class="tg-code mono">Check binaries → Execute su → Verify UID=0</div>
+        <div class="tg-why">The stages feed one final “Device is rooted / not rooted” decision — the same decision pattern we saw in AndroGoat.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="lab-list" id="labList2">
+    <div class="lab-step" data-l="1">
+      <div class="ln">01</div>
+      <div class="lb">
+        <b>INSTALL + BASELINE</b>
+        <p>Install the APK, then open the app and tap <b>VERIFY ROOT</b> before any instrumentation.</p>
+        <div class="cmd">
+          <div class="cmd-head"><span class="cx"></span> kali terminal</div>
+          <div class="cmd-body"><span class="d">$</span> adb install Root_checker.apk
+<span class="d">$</span> adb shell pm list packages | grep root
+package:com.joeykrim.rootcheckp</div>
+        </div>
+        <p><span class="expected">EXPECTED RESULT — Device is rooted</span></p>
+      </div>
+    </div>
+    <div class="lab-step" data-l="2">
+      <div class="ln">02</div>
+      <div class="lb">
+        <b>FRIDA ACTION</b>
+        <p>Same script, new target. Note the <span class="mono">-U</span> flag this time — it connects to the device over the <b>ADB bridge</b>.</p>
+        <div class="cmd">
+          <div class="cmd-head"><span class="cx"></span> kali terminal — inside the frida16 virtualenv</div>
+          <div class="cmd-body"><span class="d">$</span> frida --codeshare dzonerzy/fridantiroot -U -f com.joeykrim.rootcheckp --no-pause</div>
+        </div>
+        <div class="cmd-rows">
+          <div class="cmd-row"><span class="f">-U</span><span class="d">Connect to the USB/ADB connected device (works for Genymotion too — it still speaks over the ADB bridge).</span></div>
+          <div class="cmd-row"><span class="f">--codeshare</span><span class="d">Load the community root-bypass script.</span></div>
+          <div class="cmd-row"><span class="f">-f com.joeykrim.rootcheckp</span><span class="d">Spawn the target package.</span></div>
+          <div class="cmd-row"><span class="f">--no-pause</span><span class="d">Resume the app immediately.</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="lab-step" data-l="3">
+      <div class="ln">03</div>
+      <div class="lb">
+        <b>RETEST</b>
+        <p>Tap <b>VERIFY ROOT</b> again.</p>
+        <p><span class="expected">EXPECTED RESULT — Device is not rooted</span></p>
+      </div>
+    </div>
+    <div class="lab-step" data-l="4">
+      <div class="ln">04</div>
+      <div class="lb">
+        <b>WHAT WAS HOOKED (RECAP OF PHASE 5)</b>
+        <p>The same four hook families applied: <b>File.exists()</b> hides the su binary → <b>getInstalledPackages()</b> hides root managers → <b>SystemProperties.get()</b> forces safer values → <b>Runtime.exec("su")</b> never starts a shell.</p>
+      </div>
+    </div>
+    <button class="btn sm primary" id="labNext2">REVEAL NEXT STEP →</button>
+  </div>
+
+  <div class="callout c-cyan">
+    <span class="ct">Frame it carefully</span>
+    <p>The point is <b>not</b> “every real app is bypassed by one generic script.” The point: different apps can implement <b>multiple detection signals</b>, and understanding the detection logic is what lets you choose (or adapt) the right instrumentation.</p>
+  </div>
+</section>
+<section class="section" id="next">
+  <span class="sec-label reveal">Bridge · Where This Takes Us</span>
+  <h2 class="sec-title reveal">Same Pattern, <span class="g">Next Surface</span></h2>
+  <p class="sec-sub reveal">Root detection asks: “is the OS environment trusted?” The next phase asks a different question about the same idea.</p>
+
+  <div class="hero-ask reveal" style="margin-top:22px;border-left-color:var(--cyan);background:linear-gradient(120deg,rgba(34,211,238,.08),transparent);">
+    <b>“What if the application also wants to know whether it's running on a virtual device — not a real phone?”</b><br>
+    That is <b>emulator detection</b>: the same logic, a new surface. We'll cover it in the next phase.
+  </div>
+
+  <p class="sec-sub reveal" style="margin-top:26px;">Where root detection sits in the complete dynamic pentesting workflow. Click through the chain.</p>
+  <div class="wf-chain reveal" id="wfChain">
+    <div class="wf-node reveal" data-wf="1">📦 APK</div>
+    <div class="wf-arrow reveal">→</div>
+    <div class="wf-node reveal" data-wf="2">📊 MobSF / 🔍 JADX</div>
+    <div class="wf-arrow reveal">→</div>
+    <div class="wf-node reveal" data-wf="3">📄 Static Findings</div>
+    <div class="wf-arrow reveal">→</div>
+    <div class="wf-node reveal" data-wf="4">▶️ Run Application</div>
+    <div class="wf-arrow reveal">→</div>
+    <div class="wf-node reveal" data-wf="5">🔌 ADB</div>
+    <div class="wf-arrow reveal">→</div>
+    <div class="wf-node reveal" data-wf="6">🧬 Frida</div>
+    <div class="wf-arrow reveal">→</div>
+    <div class="wf-node reveal" data-wf="7">🧨 Root / Emulator / Runtime Testing</div>
+    <div class="wf-arrow reveal">→</div>
+    <div class="wf-node reveal" data-wf="8">🔍 Burp Suite</div>
+    <div class="wf-arrow reveal">→</div>
+    <div class="wf-node reveal" data-wf="9">🌐 Network Analysis</div>
+    <div class="wf-arrow reveal">→</div>
+    <div class="wf-node reveal" data-wf="10">🔐 SSL Pinning Testing</div>
+    <div class="wf-arrow reveal">→</div>
+    <div class="wf-node reveal" data-wf="11">🧰 Objection</div>
+    <div class="wf-arrow reveal">→</div>
+    <div class="wf-node reveal" data-wf="12">🎯 Validate Findings</div>
+    <div class="wf-arrow reveal">→</div>
+    <div class="wf-node reveal" data-wf="13">⚠️ Security Impact</div>
+    <div class="wf-arrow reveal">→</div>
+    <div class="wf-node reveal" data-wf="14">🛠 Remediation</div>
+    <div class="wf-arrow reveal">→</div>
+    <div class="wf-node reveal" data-wf="15">📄 Pentest Report</div>
+  </div>
+
+  <div class="callout c-green">
+    <span class="ct">What you proved in this phase</span>
+    <p>Static analysis said “root detection logic exists.” You then ran the app, attached Frida, and changed the verdict from <b>rooted</b> to <b>not rooted</b> — proof the protection is client-side-only. The same reasoning now carries into emulator detection, SSL pinning, and Objection.</p>
+  </div>
+
+  <div class="big-statement reveal">
+    <div class="bs">“WE ARE NOT RANDOMLY RUNNING TOOLS.<br><span class="g">WE ARE TESTING REAL DEFENSIVE MECHANISMS WHILE THE APP RUNS.”</span></div>
+  </div>
+</section>
+<section class="section" id="quiz">
+  <span class="sec-label reveal">Check Your Understanding</span>
+  <h2 class="sec-title reveal">Root Detection — <span class="g">Knowledge Check</span></h2>
+  <p class="sec-sub reveal">8 questions. Choose an answer to get instant feedback — then watch your score.</p>
+
+  <div class="quiz-grid" id="quizGrid"></div>
+
+  <div class="quiz-score reveal">
+    <div class="bar"><div id="scoreFill"></div></div>
+    <div class="score-txt"><span id="scoreNum">0</span> / 8 correct</div>
+  </div>
+</section>
+
+<div class="site-footer">
+  <div class="inner">
+    <div class="flogo">DYNAMIC<span class="g">•</span></div>
+    <div class="fsub">Root Detection — Dynamic Analysis · Phases 1–6 of the practical Android pentesting module.</div>
+    <div class="fmeta">Single-file page · HTML + CSS + JavaScript · no frameworks · no back end · everything runs locally.</div>
+    <div class="fbtns">
+      <button class="btn sm" id="resetBtn">↺ Restart module</button>
+    </div>
+  </div>
+</div>
+
+</main>
+<script>
+(function(){
+'use strict';
+var $=function(s,c){return (c||document).querySelector(s);};
+var $$=function(s,c){return Array.prototype.slice.call((c||document).querySelectorAll(s));};
+
+var REDUCED=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+var KEY='rootdet-mod-v1';
+var store={visited:[],quiz:{},why:false,rp:false,lab:0,lab2:0,tree:0,flags:[]};
+try{var raw=localStorage.getItem(KEY);if(raw)store=Object.assign(store,JSON.parse(raw));}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(store));}catch(e){}}
+
+var M=[
+{t:'Phase 1 · Attack surface',items:[{id:'attack',t:'Dynamic analysis attack surface'}]},
+{t:'Phase 2 · Why root detection',items:[{id:'why',t:'Why apps detect root'}]},
+{t:'Phase 3 · Internal detection',items:[{id:'how',t:'How root detection works'}]},
+{t:'Phase 4 · AndroGoat bypass lab',items:[{id:'lab',t:'Frida root bypass lab'}]},
+{t:'Phase 5 · CodeShare internals',items:[{id:'inside',t:'Inside the bypass script'}]},
+{t:'Phase 6 · Root Checker Pro',items:[{id:'rootchecker',t:'Second root lab'}]},
+{t:'Bridge & workflow',items:[{id:'next',t:'Next: emulator detection'},{id:'quiz',t:'Knowledge check'}]}
+];
+
+var sGroups=$('#sGroups'),progSteps=$('#progSteps'),progPct=$('#progPct'),progBar=$('#progBar'),
+    owPct=$('#owPct'),owBar=$('#owBar');
+
+function buildNav(){
+  M.forEach(function(g){
+    var gr=document.createElement('div');gr.className='sgroup';
+    var l=document.createElement('div');l.className='sgl';l.textContent=g.t;gr.appendChild(l);
+    var links=document.createElement('div');links.className='sglinks';
+    g.items.forEach(function(it){
+      var a=document.createElement('a');a.className='slink';a.href='#'+it.id;
+      a.innerHTML='<span></span>'+it.t;
+      a.addEventListener('click',function(){if(win.w<=1024)closeDrawer();});
+      links.appendChild(a);it._a=a;
+    });
+    gr.appendChild(links);sGroups.appendChild(gr);g._gr=gr;g._lbl=l;
+  });
+}
+
+function recompute(){
+  var done=0;
+  M.forEach(function(g){
+    var all=g.items.every(function(it){return store.visited.indexOf(it.id)>-1;});
+    if(all){done++;g._lbl.textContent=g.t+' ✓';}
+  });
+  var pct=Math.round(done/M.length*100);
+  progSteps.textContent=done+' / '+M.length+' milestones';
+  progPct.textContent=pct+'%';progBar.style.width=pct+'%';
+  owPct.textContent=pct+'%';owBar.style.width=pct+'%';
+}
+
+function setActive(id){
+  M.forEach(function(g){
+    g.items.forEach(function(it){if(it._a)it._a.classList.toggle('on',it.id===id);});
+  });
+}
+
+function visit(id){
+  if(store.visited.indexOf(id)>-1)return;
+  store.visited.push(id);save();recompute();
+}
+
+var win={w:window.innerWidth};
+window.addEventListener('resize',function(){win.w=window.innerWidth;});
+
+var drawerBtn=$('#drawerBtn'),sidebar=$('#sidebar'),drawerOv=$('#drawerOv');
+function closeDrawer(){sidebar.classList.remove('open');drawerOv.style.display='none';document.body.style.overflow='';}
+drawerBtn.addEventListener('click',function(){
+  sidebar.classList.toggle('open');
+  var open=sidebar.classList.contains('open');
+  drawerOv.style.display=open?'block':'none';
+  document.body.style.overflow=open?'hidden':'';
+});
+drawerOv.addEventListener('click',closeDrawer);
+
+var revealIO='IntersectionObserver' in window?new IntersectionObserver(function(es){
+  es.forEach(function(e){
+    if(e.isIntersecting){e.target.classList.add('in');revealIO.unobserve(e.target);}
+  });
+},{threshold:.12,rootMargin:'0px 0px -8% 0px'}):null;
+$$('.reveal:not(.in)').forEach(function(el){if(revealIO)revealIO.observe(el);else el.classList.add('in');});
+
+var secIO='IntersectionObserver' in window?new IntersectionObserver(function(es){
+  es.forEach(function(e){
+    if(!e.isIntersecting)return;
+    var id=e.target.id;if(id)visit(id);
+    if(e.intersectionRatio>.35)setActive(id);
+  });
+},{threshold:[.05,.2,.35,.5,.7,1]}):null;
+$$('section.section[id]').forEach(function(s){
+  if(secIO)secIO.observe(s);else visit(s.id);
+});
+
+function toId(id){var el=document.getElementById(id);if(el)el.scrollIntoView({behavior:REDUCED?'auto':'smooth',block:'start'});}
+$('#startBtn').addEventListener('click',function(){toId('attack');});
+$('#jumpBtn').addEventListener('click',function(){toId('lab');});
+
+document.addEventListener('click',function(ev){
+  var b=ev.target.closest('.btn');if(!b)return;
+  var r=b.getBoundingClientRect();
+  var s=document.createElement('span');s.className='ripple';
+  s.style.left=(ev.clientX-r.left)+'px';s.style.top=(ev.clientY-r.top)+'px';
+  b.appendChild(s);setTimeout(function(){s.remove();},650);
+});
+
+var spot=$('#spot');
+if(!REDUCED)window.addEventListener('mousemove',function(e){
+  if(win.w<=1024)return;
+  spot.style.transform='translate('+(e.clientX-210)+'px,'+(e.clientY-210)+'px)';
+});
+
+var pcanvas=$('#particles');
+if(pcanvas&&pcanvas.getContext&&!REDUCED){
+  var ctx=pcanvas.getContext('2d'),W,H,parts=[];
+  var cols=['rgba(34,211,238,','rgba(52,211,153,','rgba(56,189,248,'];
+  function resize(){W=pcanvas.width=window.innerWidth;H=pcanvas.height=window.innerHeight;}
+  function mk(){return{x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.7+.5,
+    s:Math.random()*.35+.08,c:cols[(Math.random()*cols.length)|0],a:Math.random()*.5+.2};}
+  function init(){resize();parts=[];for(var i=0;i<46;i++)parts.push(mk());}
+  function tick(){
+    ctx.clearRect(0,0,W,H);
+    for(var i=0;i<parts.length;i++){
+      var p=parts[i];p.y-=p.s;p.x+=Math.sin((p.y+i)/120)*.15;
+      if(p.y<-6){p.y=H+6;p.x=Math.random()*W;}
+      ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,6.283);
+      ctx.fillStyle=p.c+p.a+')';ctx.fill();
+    }
+    requestAnimationFrame(tick);
+  }
+  init();window.addEventListener('resize',init);tick();
+}
+
+buildNav();recompute();
+
+/* ---- section interactions ---- */
+var revealWhy=$('#revealWhy'),whyBox=$('#whyBox');
+function showWhy(){whyBox.classList.add('show');revealWhy.textContent='REASON REVEALED ✓';revealWhy.classList.add('ok');revealWhy.disabled=true;store.why=true;save();}
+revealWhy.addEventListener('click',showWhy);
+if(store.why)showWhy();
+
+$$('#attMap .att-pillar').forEach(function(c){
+  c.addEventListener('click',function(){c.classList.toggle('open');});
+});
+
+['tgGrid','tgGrid2'].forEach(function(id){
+  $$('#'+id+' .tg-card').forEach(function(c){c.addEventListener('click',function(){c.classList.toggle('open');});});
+});
+
+var treeNodes=$$('#treeFlow .tree-node[data-t]'),treeArrows=$$('#treeFlow .tree-arrow[data-t]'),treeNext=$('#treeNext');
+function treeRender(){
+  treeNodes.forEach(function(n){n.classList.toggle('lit',parseInt(n.getAttribute('data-t'),10)<=store.tree);});
+  treeArrows.forEach(function(a){a.classList.toggle('lit',parseInt(a.getAttribute('data-t'),10)<=store.tree);});
+  if(store.tree>=6){treeNext.textContent='CHECK COMPLETE ✓';treeNext.classList.add('ok');treeNext.disabled=true;}
+}
+treeNext.addEventListener('click',function(){
+  if(store.tree<6){store.tree++;save();treeRender();}
+});
+treeRender();
+
+function bindLab(listSel,btnSel,count,key){
+  var steps=$$(listSel+' .lab-step'),btn=$(btnSel);
+  function render(){
+    steps.forEach(function(s,i){s.classList.toggle('lit',i<store[key]);});
+    if(store[key]>=count){btn.textContent='LAB COMPLETE ✓';btn.classList.add('ok');btn.disabled=true;}
+  }
+  btn.addEventListener('click',function(){
+    if(store[key]<count){store[key]++;save();render();}
+  });
+  render();
+}
+bindLab('#labList','#labNext',11,'lab');
+bindLab('#labList2','#labNext2',4,'lab2');
+
+var rpHook=$('#rpHook'),perVal=$('#perVal'),realVal=$('#realVal');
+function rpApply(){
+  perVal.className='rp-v good';perVal.textContent='Device = NOT ROOTED';
+  rpHook.textContent='HOOK ACTIVE ✓';rpHook.classList.add('ok');rpHook.disabled=true;store.rp=true;save();
+}
+rpHook.addEventListener('click',rpApply);
+if(store.rp)rpApply();
+
+$$('#inList .in-item').forEach(function(i){i.addEventListener('click',function(){i.classList.toggle('on');});});
+
+var wfNodes=$$('#wfChain .wf-node');
+wfNodes.forEach(function(n){
+  n.addEventListener('click',function(){
+    var k=parseInt(n.getAttribute('data-wf'),10);
+    wfNodes.forEach(function(o){o.classList.toggle('on',parseInt(o.getAttribute('data-wf'),10)<=k);});
+  });
+});
+
+var Q=[
+{tag:'DYNAMIC',q:'Which analysis mode answers “can we exploit those weaknesses during execution?”',opts:[
+ 'Static analysis','Dynamic analysis','Both equally','Neither'],ans:1,
+ good:'Right. Dynamic analysis = proof of exploitation.',
+ bad:'Static analysis finds the theory of weakness; dynamic analysis proves exploitation during execution.'},
+{tag:'ROOT',q:'Rooting an Android device gives the user…',opts:[
+ 'Administrator-level control (UID 0)','A second sandbox','More app storage','A new launcher'],ans:0,
+ good:'Correct — UID 0 root access removes the sandbox walls.',
+ bad:'Rooting means administrator-level (UID 0) control over the OS.'},
+{tag:'DETECTION',q:'Which is a common root indicator checked by apps?',opts:[
+ 'Presence of /system/xbin/su','The wallpaper','The screen resolution','The battery level'],ans:0,
+ good:'Exactly. su binary presence is a classic root signal.',
+ bad:'Apps check su binaries, writable system paths, root-manager packages, and system properties.'},
+{tag:'BYPASS',q:'After a successful root-detection bypass…',opts:[
+ 'The device is unrooted','The APK is recompiled','The app\'s runtime decision changes; the device stays rooted','The su binary is deleted'],ans:2,
+ good:'Correct. Reality stays rooted; only the app\'s perception changed.',
+ bad:'We never remove root or modify the APK — we influence the runtime decision.'},
+{tag:'CODESHARE',q:'A Frida CodeShare script is…',opts:[
+ 'A magic one-click bypass database','JavaScript containing pre-written Frida hooks','A cracked APK store','A new Android OS'],ans:1,
+ good:'Right. CodeShare = shared instrumentation code, not magic.',
+ bad:'CodeShare scripts are JavaScript containing multiple pre-written hooks — understand them before relying on them.'},
+{tag:'FLAGS',q:'In <span class="mono">frida --codeshare dzonerzy/fridantiroot -f owasp.sat.agoat --no-pause</span>, what does <span class="mono">-f</span> do?',opts:[
+ 'Connects over USB','Spawns (launches) the target app under Frida','Loads a community script','Pauses the app'],ans:1,
+ good:'Correct — -f spawns the target application process.',
+ bad:'-f spawns the target; --codeshare loads the script; -U connects over the ADB bridge; --no-pause resumes immediately.'},
+{tag:'HOOKS',q:'Which of these does the fridantiroot script hook?',opts:[
+ 'File.exists(), getInstalledPackages(), SystemProperties.get(), Runtime.exec','Only the launcher','The Wi-Fi driver','The status bar'],ans:0,
+ good:'Exactly — those are the four hook families we examined.',
+ bad:'It hooks file checks, package checks, system properties, and runtime exec.'},
+{tag:'IMPACT',q:'Why run the same bypass on a second app like Root Checker Pro?',opts:[
+ 'To prove the concept transfers to another implementation of the same decision','Because AndroGoat was too hard','To remove root permanently','To test Wi-Fi speed'],ans:0,
+ good:'Right — different apps can implement multiple signals; the decision pattern is the same.',
+ bad:'The second app shows detection logic transfers — without implying every real app is bypassed by one generic script.'}
+];
+
+var quizGrid=$('#quizGrid'),scoreFill=$('#scoreFill'),scoreNum=$('#scoreNum'),score=0;
+var letters=['A','B','C','D'];
+var qCards=Q.map(function(q,i){
+  var card=document.createElement('div');card.className='quiz-card';
+  var qh=document.createElement('div');qh.className='qz-q';
+  qh.innerHTML='<span class="qz-tag">'+q.tag+'</span>'+q.q;card.appendChild(qh);
+  q.opts.forEach(function(o,oi){
+    var b=document.createElement('button');b.className='quiz-opt';b.setAttribute('data-i',i);b.setAttribute('data-o',oi);
+    b.innerHTML='<span class="ql">'+letters[oi]+'</span>'+o;card.appendChild(b);
+  });
+  card.appendChild(document.createElement('div')).className='quiz-fb';
+  quizGrid.appendChild(card);
+  return {card:card,fb:card.querySelector('.quiz-fb')};
+});
+function scoreRender(){scoreNum.textContent=score;scoreFill.style.width=Math.round(score/Q.length*100)+'%';}
+function lock(qi,oi){
+  var q=Q[qi],card=qCards[qi];
+  if(card.locked)return;
+  card.locked=true;
+  store.quiz[qi]=oi;save();
+  var correct=oi===q.ans;
+  if(correct)score++;
+  $$('.quiz-opt',card.card).forEach(function(b){
+    var o=parseInt(b.getAttribute('data-o'),10);
+    if(o===q.ans)b.classList.add('correct');
+    else if(o===oi)b.classList.add('wrong');
+    else b.classList.add('dim');
+    b.disabled=true;
+  });
+  card.fb.innerHTML=(correct?'<b>Correct.</b> ':'<b>Not quite.</b> ')+(correct?q.good:q.bad);
+  card.fb.className='quiz-fb show '+(correct?'good':'bad');
+  scoreRender();
+}
+quizGrid.addEventListener('click',function(ev){
+  var b=ev.target.closest('.quiz-opt');if(!b)return;
+  lock(parseInt(b.getAttribute('data-i'),10),parseInt(b.getAttribute('data-o'),10));
+});
+Q.forEach(function(q,i){if(store.quiz[i]!==undefined)lock(i,store.quiz[i]);});
+scoreRender();
+
+$('#resetBtn').addEventListener('click',function(){
+  try{localStorage.removeItem(KEY);}catch(e){}
+  location.reload();
+});
+})();
+</script>
+</body>
+</html>
